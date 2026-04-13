@@ -1,0 +1,4 @@
+.idea/
+.venv/
+__pycache__/
+emotion_model/

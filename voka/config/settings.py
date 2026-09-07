@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BASE_DIR / "data"
@@ -8,3 +9,10 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 MODEL_NAME = "gemma3"
 MAX_TURNS = 6
 MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+DB_HOST = os.getenv("VOKA_DB_HOST", "127.0.0.1")
+DB_PORT = int(os.getenv("VOKA_DB_PORT", "5432"))
+DB_NAME = os.getenv("VOKA_DB_NAME", "voka")
+DB_USER = os.getenv("VOKA_DB_USER", "postgres")
+DB_PASSWORD = os.getenv("VOKA_DB_PASSWORD", "")

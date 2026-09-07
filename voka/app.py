@@ -1,3 +1,5 @@
+import sys
+
 from voka.config.characters import CHARACTERS
 from voka.database.repositories import PersistenceService
 from voka.emotion.classifier import predict_emotion
@@ -95,4 +97,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     main()

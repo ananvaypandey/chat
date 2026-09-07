@@ -89,7 +89,12 @@ class PersistenceService:
 
     def save_memory(self, note: str, source_message_id=None):
         session = self._require_session()
-        memory_type = "emotion_context" if note.startswith("User emotion:") else "preference"
+        if note.startswith("User emotion:"):
+            memory_type = "emotion_context"
+        elif note.startswith("User fact:"):
+            memory_type = "fact"
+        else:
+            memory_type = "preference"
         content = note.split(":", 1)[1].strip() if ":" in note else note
         if self.using_postgres:
             return self.database.save_memory(

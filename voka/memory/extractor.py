@@ -15,6 +15,8 @@ def extract_memory(user_input: str) -> str | None:
     normalized = re.sub(r"[^\w\s]", " ", user_input.lower())
     preference_pattern = _MEMORY_PATTERNS.get("preference", "i like")
     emotion_pattern = _MEMORY_PATTERNS.get("emotion", "i feel")
+    if re.search(r"\b(my name is|mera naam)\b", normalized):
+        return f"User fact: {user_input}"
     if re.search(rf"\b({re.escape(preference_pattern)}|i love|i hate|mujhe .* pasand hai|mujhe .* accha lagta hai)\b", normalized):
         return f"User preference: {user_input}"
     if re.search(rf"\b({re.escape(emotion_pattern)}|i am feeling|mujhe .* lag raha hai|main .* hoon)\b", normalized):

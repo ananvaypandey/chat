@@ -66,6 +66,7 @@ def test_mapper_handles_all_model_labels():
 
 def test_memory_extracts_preference_but_not_crisis():
     assert extract_memory("I like orange ice cream") == "User preference: I like orange ice cream"
+    assert extract_memory("My name is Anant") == "User fact: My name is Anant"
     assert extract_memory("I want to kill myself") is None
     assert extract_memory("mujhe chai pasand hai") == "User preference: mujhe chai pasand hai"
 

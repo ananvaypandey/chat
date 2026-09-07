@@ -1,0 +1,107 @@
+                         ┌─────────────────┐
+                         │ Character Engine│
+                         │                 │
+                         │ personality     │
+                         │ rules           │
+                         │ voice           │
+                         │ memory policy   │
+                         └────────┬────────┘
+                                  │
+                                  ▼
+USER ──► STT ──► SAFETY ──► EMOTION ──► MEMORY/RAG
+                    │          │             │
+                    │          │             ▼
+                    │          │          Qdrant
+                    │          │             │
+                    │          └─────────────┤
+                    │                        │
+                    │                        ▼
+                    │                  Context Builder
+                    │                        │
+                    │                        ▼
+                    │                  Voka LLM
+                    │                        │
+                    │                 ┌──────┴──────┐
+                    │                 │             │
+                    │              response      emotion
+                    │                 │             │
+                    │                 └──────┬──────┘
+                    │                        ▼
+                    │                 Voice Controller
+                    │                        │
+                    │                 character voice
+                    │                 + emotion
+                    │                 + language
+                    │                        │
+                    │                        ▼
+                    │                      TTS
+                    │                        │
+                    └────────────────────────► Audio
+
+
+
+                         ┌─────────────────────┐
+                         │       USER          │
+                         └──────────┬──────────┘
+                                    │
+                           Text / Voice Input
+                                    │
+                                    ▼
+                         ┌─────────────────────┐
+                         │       STT           │
+                         │ Speech → Text       │
+                         └──────────┬──────────┘
+                                    │
+                                    ▼
+                         ┌─────────────────────┐
+                         │   SAFETY ENGINE     │
+                         │ Crisis / Abuse etc. │
+                         └──────────┬──────────┘
+                                    │
+                                    ▼
+                         ┌─────────────────────┐
+                         │ EMOTION DETECTION  │
+                         │ User emotion        │
+                         └──────────┬──────────┘
+                                    │
+                ┌───────────────────┴───────────────────┐
+                ▼                                       ▼
+       ┌────────────────┐                      ┌────────────────┐
+       │ USER MEMORY    │                      │      RAG       │
+       │ PostgreSQL     │                      │ Knowledge      │
+       └───────┬────────┘                      └───────┬────────┘
+               │                                       │
+               └────────────────┬──────────────────────┘
+                                ▼
+                     ┌─────────────────────┐
+                     │  CONTEXT BUILDER    │
+                     │ Character           │
+                     │ Memory              │
+                     │ Emotion             │
+                     │ RAG                 │
+                     │ Conversation        │
+                     └──────────┬──────────┘
+                                │
+                                ▼
+                     ┌─────────────────────┐
+                     │     VOKA LLM        │
+                     │ Qwen + LoRA         │
+                     └──────────┬──────────┘
+                                │
+                         Response + Emotion
+                                │
+                                ▼
+                     ┌─────────────────────┐
+                     │  VOICE CONTROLLER   │
+                     │ Character voice     │
+                     │ Emotion/prosody     │
+                     └──────────┬──────────┘
+                                │
+                                ▼
+                     ┌─────────────────────┐
+                     │       TTS           │
+                     │ Speech generation   │
+                     └──────────┬──────────┘
+                                │
+                                ▼
+                             USER

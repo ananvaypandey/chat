@@ -1,0 +1,10 @@
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = BASE_DIR / "data"
+MEMORY_DIR = BASE_DIR / "memory"
+EMOTION_MODEL_DIR = BASE_DIR.parent / "emotion_model"
+OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+MODEL_NAME = "gemma3"
+MAX_TURNS = 6
+MEMORY_DIR.mkdir(exist_ok=True)

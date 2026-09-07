@@ -1,100 +1,267 @@
 import requests
 import os
 import tempfile
+import asyncio
+import edge_tts
+import pygame
 import speech_recognition as sr
 import sounddevice as sd
 import scipy.io.wavfile as wav
-import pyttsx3
 
 from characters import CHARACTERS
+
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 MODEL_NAME = "gemma3"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MEMORY_DIR = os.path.join(BASE_DIR, "memory")
+
 os.makedirs(MEMORY_DIR, exist_ok=True)
 
 MAX_TURNS = 6
-conversation_memory = {k: [] for k in CHARACTERS}
+
+conversation_memory = {
+    character: []
+    for character in CHARACTERS
+}
+
+
+# ============================================================
+# MEMORY
+# ============================================================
 
 def memory_file(character):
-    return os.path.join(MEMORY_DIR, f"{character}.txt")
+    return os.path.join(
+        MEMORY_DIR,
+        f"{character}.txt"
+    )
+
 
 def load_long_memory(character):
     path = memory_file(character)
+
     if not os.path.exists(path):
         return ""
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read().strip()
+
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+
+    except Exception as e:
+        print("❌ Memory loading error:", e)
+        return ""
+
 
 def append_long_memory(character, note):
-    with open(memory_file(character), "a", encoding="utf-8") as f:
-        f.write(note.strip() + "\n")
-
-tts_engine = pyttsx3.init()
-tts_engine.setProperty("rate", 175)
-tts_engine.setProperty("volume", 1.0)
-
-voices = tts_engine.getProperty("voices")
-for v in voices:
-    if "female" in v.name.lower():
-        tts_engine.setProperty("voice", v.id)
-        break
-
-def speak(text):
     try:
-        tts_engine.say(text)
-        tts_engine.runAndWait()
+        with open(
+            memory_file(character),
+            "a",
+            encoding="utf-8"
+        ) as f:
+            f.write(note.strip() + "\n")
+
     except Exception as e:
-        print("❌ TTS error:", e)
+        print("❌ Memory saving error:", e)
+
+
+# ============================================================
+# LANGUAGE DETECTION
+# ============================================================
 
 def detect_language(text):
+    """
+    Detect Hindi written in Devanagari or common Hinglish.
+    """
+
+    # Hindi / Devanagari
     for ch in text:
-        if '\u0900' <= ch <= '\u097F':
+        if "\u0900" <= ch <= "\u097F":
             return "hindi"
 
+    # Common Hinglish words
     hinglish = {
-        "mujhe", "mera", "meri", "mere", "tum", "aap",
-        "kya", "kyu", "kyon", "kaise", "kab", "kahan",
-        "chahiye", "batao", "bolo", "accha", "theek",
-        "nahi", "haan", "hai", "karna", "karo"
+        "mujhe",
+        "mera",
+        "meri",
+        "mere",
+        "tum",
+        "aap",
+        "aapko",
+        "kya",
+        "kyu",
+        "kyon",
+        "kaise",
+        "kab",
+        "kahan",
+        "kahaan",
+        "chahiye",
+        "batao",
+        "bata",
+        "bolo",
+        "accha",
+        "acha",
+        "theek",
+        "thik",
+        "nahi",
+        "nahin",
+        "haan",
+        "hai",
+        "hain",
+        "karna",
+        "karo",
+        "kar",
+        "mujhse",
+        "tumhara",
+        "tumhari",
+        "tumhare",
+        "mera",
+        "meri",
+        "mere",
+        "kyunki",
+        "lekin",
+        "phir",
+        "abhi",
+        "kal",
+        "aaj",
+        "yaar",
+        "bhai",
+        "dost",
+        "pyaar",
+        "pasand",
+        "lagta",
+        "lagti",
+        "raha",
+        "rahi",
+        "hoon",
+        "hun"
     }
 
-    if any(w in text.lower().split() for w in hinglish):
+    words = text.lower().split()
+
+    if any(word in hinglish for word in words):
         return "hindi"
 
     return "english"
 
+
+# ============================================================
+# VERBOSITY DETECTION
+# ============================================================
+
 def detect_verbosity(text):
     t = text.lower()
-    if any(x in t for x in ["why", "how", "explain", "i feel", "help me", "advice"]):
+
+    if any(
+        x in t
+        for x in [
+            "why",
+            "how",
+            "explain",
+            "i feel",
+            "help me",
+            "advice",
+            "kyun",
+            "kyu",
+            "kaise",
+            "samjhao",
+            "madad"
+        ]
+    ):
         return "long"
-    if any(x in t for x in ["which", "what should", "recommend", "choose", "eat", "drink"]):
+
+    if any(
+        x in t
+        for x in [
+            "which",
+            "what should",
+            "recommend",
+            "choose",
+            "eat",
+            "drink",
+            "kaunsa",
+            "konsa",
+            "kya lu",
+            "kya khaun"
+        ]
+    ):
         return "short"
+
     return "medium"
 
-def build_prompt(system_prompt, history, long_memory, user_input):
+
+# ============================================================
+# PROMPT
+# ============================================================
+
+def build_prompt(
+    system_prompt,
+    history,
+    long_memory,
+    user_input
+):
     language = detect_language(user_input)
     verbosity = detect_verbosity(user_input)
 
-    language_rule = (
-        "Respond ONLY in Hindi. Use simple, natural Hindi."
-        if language == "hindi"
-        else "Respond ONLY in English. Keep language simple."
-    )
+    # --------------------------------------------------------
+    # LANGUAGE RULE
+    # --------------------------------------------------------
 
-    style_rule = (
-        "Keep response short (2–3 sentences)." if verbosity == "short"
-        else "Give a detailed, thoughtful response." if verbosity == "long"
-        else "Keep response balanced and clear."
-    )
+    if language == "hindi":
+        language_rule = (
+            "Respond ONLY in Hindi. "
+            "If the user speaks Hinglish, understand it naturally "
+            "and respond in natural Hindi using Devanagari script."
+        )
+
+    else:
+        language_rule = (
+            "Respond ONLY in English. "
+            "Keep the language simple and natural."
+        )
+
+    # --------------------------------------------------------
+    # STYLE RULE
+    # --------------------------------------------------------
+
+    if verbosity == "short":
+        style_rule = (
+            "Keep the response short, around 2–3 sentences."
+        )
+
+    elif verbosity == "long":
+        style_rule = (
+            "Give a detailed, thoughtful response. "
+            "Explain things clearly but avoid unnecessary repetition."
+        )
+
+    else:
+        style_rule = (
+            "Keep the response balanced, natural, and clear."
+        )
+
+    # --------------------------------------------------------
+    # RECENT DIALOGUE
+    # --------------------------------------------------------
 
     dialogue = ""
-    for turn in history[-MAX_TURNS:]:
-        dialogue += f"USER: {turn['user']}\nASSISTANT: {turn['assistant']}\n"
 
-    return f"""
+    for turn in history[-MAX_TURNS:]:
+        dialogue += (
+            f"USER: {turn['user']}\n"
+            f"ASSISTANT: {turn['assistant']}\n"
+        )
+
+    # --------------------------------------------------------
+    # FINAL PROMPT
+    # --------------------------------------------------------
+
+    prompt = f"""
 SYSTEM:
 {system_prompt}
 
@@ -102,8 +269,9 @@ LANGUAGE RULE:
 {language_rule}
 
 IMPORTANT MEMORY RULE:
-If long-term memory contains user preferences or emotions,
-you MUST use them when answering or making suggestions.
+If long-term memory contains user preferences, experiences,
+or emotions, use them naturally when relevant.
+Do not mention that you are reading a memory file.
 
 STYLE RULE:
 {style_rule}
@@ -120,74 +288,481 @@ USER:
 ASSISTANT:
 """
 
-def get_voice_input():
-    recognizer = sr.Recognizer()
-    duration = 5
-    sample_rate = 16000
+    return prompt.strip()
 
-    print("🎤 Listening (English only)... Speak now")
+
+# ============================================================
+# TEXT TO SPEECH
+# ============================================================
+
+def get_tts_voice(language):
+    """
+    Select Edge TTS voice according to language.
+    """
+
+    if language == "hindi":
+        return "hi-IN-SwaraNeural"
+
+    return "en-US-AriaNeural"
+
+
+async def generate_speech(text, voice, output_file):
+    """
+    Generate speech using Edge TTS.
+    """
+
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice
+    )
+
+    await communicate.save(output_file)
+
+
+def speak(text, language):
+    """
+    Convert text into speech and play it.
+    """
+
+    output_file = None
 
     try:
-        recording = sd.rec(
-            int(duration * sample_rate),
-            samplerate=sample_rate,
-            channels=1,
-            dtype="int16"
+        voice = get_tts_voice(language)
+
+        print(f"🔊 TTS language: {language}")
+        print(f"🔊 TTS voice: {voice}")
+
+        # Temporary MP3 file
+        with tempfile.NamedTemporaryFile(
+            suffix=".mp3",
+            delete=False
+        ) as f:
+            output_file = f.name
+
+        # Generate speech
+        asyncio.run(
+            generate_speech(
+                text,
+                voice,
+                output_file
+            )
         )
-        sd.wait()
 
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            temp_path = f.name
+        # Initialize pygame
+        pygame.mixer.init()
 
-        wav.write(temp_path, sample_rate, recording)
+        pygame.mixer.music.load(output_file)
+        pygame.mixer.music.play()
 
-        with sr.AudioFile(temp_path) as source:
-            audio = recognizer.record(source)
+        # Wait until audio finishes
+        while pygame.mixer.music.get_busy():
+            pygame.time.Clock().tick(10)
 
-        text = recognizer.recognize_google(audio, language="en-US")
-        print(f"You (voice): {text}")
+        pygame.mixer.music.stop()
+        pygame.mixer.quit()
 
-        os.remove(temp_path)
-        return text
-
-    except sr.UnknownValueError:
-        print("❌ Could not understand audio.")
     except Exception as e:
-        print("❌ Voice error:", e)
+        print("❌ TTS error:", e)
+
         try:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+            pygame.mixer.music.stop()
+            pygame.mixer.quit()
         except:
             pass
 
+    finally:
+        if output_file and os.path.exists(output_file):
+            try:
+                os.remove(output_file)
+            except:
+                pass
+
+
+# ============================================================
+# SPEECH TO TEXT
+# ============================================================
+
+def record_audio(duration=5):
+    """
+    Record microphone audio.
+    """
+
+    sample_rate = 16000
+
+    recording = sd.rec(
+        int(duration * sample_rate),
+        samplerate=sample_rate,
+        channels=1,
+        dtype="int16"
+    )
+
+    sd.wait()
+
+    return recording, sample_rate
+
+
+def save_temp_wav(recording, sample_rate):
+    """
+    Save microphone recording to temporary WAV file.
+    """
+
+    temp_path = None
+
+    with tempfile.NamedTemporaryFile(
+        suffix=".wav",
+        delete=False
+    ) as f:
+        temp_path = f.name
+
+    wav.write(
+        temp_path,
+        sample_rate,
+        recording
+    )
+
+    return temp_path
+
+
+def recognize_audio(recognizer, audio):
+    """
+    Try Hindi and English recognition.
+
+    First try English because Hinglish spoken in Latin-style
+    pronunciation is often recognized reasonably well by
+    Google's English recognizer.
+
+    Then try Hindi.
+    """
+
+    # --------------------------------------------------------
+    # Try English
+    # --------------------------------------------------------
+
+    try:
+        text = recognizer.recognize_google(
+            audio,
+            language="en-US"
+        )
+
+        if text:
+            return text, "english"
+
+    except sr.UnknownValueError:
+        pass
+
+    except Exception as e:
+        print("English STT error:", e)
+
+    # --------------------------------------------------------
+    # Try Hindi
+    # --------------------------------------------------------
+
+    try:
+        text = recognizer.recognize_google(
+            audio,
+            language="hi-IN"
+        )
+
+        if text:
+            return text, "hindi"
+
+    except sr.UnknownValueError:
+        pass
+
+    except Exception as e:
+        print("Hindi STT error:", e)
+
+    return None, None
+
+
+def get_voice_input():
+    """
+    Record microphone input and convert it to text.
+    """
+
+    recognizer = sr.Recognizer()
+
+    duration = 5
+
+    print(
+        "\n🎤 Listening..."
+    )
+
+    print(
+        "   Speak in English, Hindi, or Hinglish."
+    )
+
+    temp_path = None
+
+    try:
+
+        # ----------------------------------------------------
+        # Record audio
+        # ----------------------------------------------------
+
+        recording, sample_rate = record_audio(
+            duration=duration
+        )
+
+        # ----------------------------------------------------
+        # Save WAV
+        # ----------------------------------------------------
+
+        temp_path = save_temp_wav(
+            recording,
+            sample_rate
+        )
+
+        # ----------------------------------------------------
+        # Read WAV
+        # ----------------------------------------------------
+
+        with sr.AudioFile(temp_path) as source:
+
+            audio = recognizer.record(source)
+
+        # ----------------------------------------------------
+        # Recognize
+        # ----------------------------------------------------
+
+        text, detected_language = recognize_audio(
+            recognizer,
+            audio
+        )
+
+        if text:
+
+            # Re-detect based on actual text.
+            # This helps with Hinglish.
+            detected_language = detect_language(text)
+
+            print(
+                f"📝 You (voice): {text}"
+            )
+
+            print(
+                f"🌐 Detected language: {detected_language}"
+            )
+
+            return text
+
+        print(
+            "❌ Could not understand audio."
+        )
+
+    except sr.UnknownValueError:
+
+        print(
+            "❌ Could not understand audio."
+        )
+
+    except sr.RequestError as e:
+
+        print(
+            "❌ Speech recognition service error:",
+            e
+        )
+
+    except Exception as e:
+
+        print(
+            "❌ Voice error:",
+            e
+        )
+
+    finally:
+
+        if temp_path and os.path.exists(temp_path):
+
+            try:
+                os.remove(temp_path)
+
+            except:
+                pass
+
     return None
 
+
+# ============================================================
+# OLLAMA
+# ============================================================
+
+def generate_response(prompt):
+    """
+    Send prompt to Ollama.
+    """
+
+    payload = {
+        "model": MODEL_NAME,
+        "prompt": prompt,
+        "stream": False
+    }
+
+    response = requests.post(
+        OLLAMA_URL,
+        json=payload,
+        timeout=120
+    )
+
+    response.raise_for_status()
+
+    data = response.json()
+
+    return data["response"].strip()
+
+
+# ============================================================
+# LONG-TERM MEMORY EXTRACTION
+# ============================================================
+
+def save_relevant_memory(character, user_input):
+    """
+    Save simple user preferences/emotions.
+
+    This keeps the original behavior of your application.
+    """
+
+    text = user_input.lower()
+
+    if "i like" in text:
+        append_long_memory(
+            character,
+            f"User preference: {user_input}"
+        )
+
+    if "i love" in text:
+        append_long_memory(
+            character,
+            f"User preference: {user_input}"
+        )
+
+    if "i hate" in text:
+        append_long_memory(
+            character,
+            f"User preference: {user_input}"
+        )
+
+    if "i feel" in text:
+        append_long_memory(
+            character,
+            f"User emotion: {user_input}"
+        )
+
+
+# ============================================================
+# MAIN
+# ============================================================
+
 def main():
+
     print("\nAvailable characters:")
+
     for name in CHARACTERS:
         print("-", name)
 
-    character = input("\nSelect character: ").strip().title()
+    # --------------------------------------------------------
+    # Character selection
+    # --------------------------------------------------------
+
+    character = input(
+        "\nSelect character: "
+    ).strip().title()
+
     if character not in CHARACTERS:
-        print("Invalid character.")
+
+        print(
+            "❌ Invalid character."
+        )
+
         return
 
-    print(f"\nChatting with {character}. Type 'exit' to quit.\n")
+    print(
+        f"\nChatting with {character}."
+    )
+
+    print(
+        "Type 'exit' to quit.\n"
+    )
+
+    # --------------------------------------------------------
+    # Conversation loop
+    # --------------------------------------------------------
 
     while True:
-        mode = input("Type 't' for text, 'v' for voice, or 'exit': ").strip().lower()
+
+        mode = input(
+            "Type 't' for text, "
+            "'v' for voice, "
+            "or 'exit': "
+        ).strip().lower()
+
+        # ----------------------------------------------------
+        # Exit
+        # ----------------------------------------------------
+
         if mode == "exit":
             break
 
+        # ----------------------------------------------------
+        # Voice input
+        # ----------------------------------------------------
+
         if mode == "v":
+
             user_input = get_voice_input()
+
             if not user_input:
                 continue
-        else:
-            user_input = input("You: ").strip()
 
-        history = conversation_memory[character]
-        long_memory = load_long_memory(character)
+        # ----------------------------------------------------
+        # Text input
+        # ----------------------------------------------------
+
+        elif mode == "t":
+
+            user_input = input(
+                "You: "
+            ).strip()
+
+            if not user_input:
+                continue
+
+        # ----------------------------------------------------
+        # Invalid mode
+        # ----------------------------------------------------
+
+        else:
+
+            print(
+                "❌ Invalid option. "
+                "Use 't', 'v', or 'exit'."
+            )
+
+            continue
+
+        # ----------------------------------------------------
+        # Determine language
+        # ----------------------------------------------------
+
+        language = detect_language(
+            user_input
+        )
+
+        # ----------------------------------------------------
+        # Load conversation data
+        # ----------------------------------------------------
+
+        history = conversation_memory[
+            character
+        ]
+
+        long_memory = load_long_memory(
+            character
+        )
+
+        # ----------------------------------------------------
+        # Build prompt
+        # ----------------------------------------------------
 
         prompt = build_prompt(
             CHARACTERS[character]["system"],
@@ -196,30 +771,76 @@ def main():
             user_input
         )
 
-        payload = {
-            "model": MODEL_NAME,
-            "prompt": prompt,
-            "stream": False
-        }
+        # ----------------------------------------------------
+        # Send to Ollama
+        # ----------------------------------------------------
 
         try:
-            r = requests.post(OLLAMA_URL, json=payload, timeout=60)
-            r.raise_for_status()
 
-            reply = r.json()["response"]
-            print(f"{character}: {reply}\n")
-            speak(reply)
+            reply = generate_response(
+                prompt
+            )
 
-            history.append({"user": user_input, "assistant": reply})
+            print(
+                f"\n{character}: {reply}\n"
+            )
 
-            text = user_input.lower()
-            if "i like" in text:
-                append_long_memory(character, f"User preference: {user_input}")
-            if "i feel" in text:
-                append_long_memory(character, f"User emotion: {user_input}")
+            # ------------------------------------------------
+            # Speak response
+            # ------------------------------------------------
+
+            speak(
+                reply,
+                language
+            )
+
+            # ------------------------------------------------
+            # Save conversation
+            # ------------------------------------------------
+
+            history.append(
+                {
+                    "user": user_input,
+                    "assistant": reply
+                }
+            )
+
+            # ------------------------------------------------
+            # Save long-term memory
+            # ------------------------------------------------
+
+            save_relevant_memory(
+                character,
+                user_input
+            )
+
+        except requests.exceptions.ConnectionError:
+
+            print(
+                "\n❌ Could not connect to Ollama."
+            )
+
+            print(
+                "Make sure Ollama is running."
+            )
+
+        except requests.exceptions.Timeout:
+
+            print(
+                "\n❌ Ollama request timed out."
+            )
 
         except Exception as e:
-            print("Error:", e)
+
+            print(
+                "\n❌ Error:",
+                e
+            )
+
+
+# ============================================================
+# PROGRAM ENTRY
+# ============================================================
 
 if __name__ == "__main__":
     main()

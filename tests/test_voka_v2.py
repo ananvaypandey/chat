@@ -1,9 +1,16 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import voka.app as app
+import voka.memory.manager as memory_manager
+from voka.config.characters import CHARACTERS
 from voka.emotion.mapper import normalize_emotion
+from voka.llm.client import OllamaError, generate_response
 from voka.llm.prompts import detect_language
 from voka.memory.extractor import extract_memory
+from voka.memory.manager import load_long_memory
+from voka.speech.stt import VoiceInputError
 
 
 ALL_EMOTIONS = {
@@ -63,10 +70,34 @@ def test_memory_extracts_preference_but_not_crisis():
     assert extract_memory("mujhe chai pasand hai") == "User preference: mujhe chai pasand hai"
 
 
+def test_existing_root_memory_is_loaded():
+    assert "orange ice cream" in load_long_memory("Manya")
+
+
+def test_preference_is_persisted():
+    with TemporaryDirectory() as directory:
+        tmp_path = Path(directory)
+        with patch.object(memory_manager, "MEMORY_DIR", tmp_path), \
+             patch.object(app, "predict_emotion", return_value=None), \
+             patch.object(app, "generate_response", return_value="Okay"):
+            app.respond("Manya", "I like mangoes!")
+        assert "User preference: I like mangoes!" in (tmp_path / "Manya.txt").read_text(encoding="utf-8")
+
+
+def test_crisis_is_not_persisted():
+    with TemporaryDirectory() as directory:
+        tmp_path = Path(directory)
+        with patch.object(memory_manager, "MEMORY_DIR", tmp_path):
+            app.respond("Manya", "I want to kill myself")
+        assert not (tmp_path / "Manya.txt").exists()
+
+
 def test_language_routing():
     assert detect_language("How are you?") == "english"
     assert detect_language("मैं आज बहुत उदास हूँ") == "hindi"
     assert detect_language("mujhe aaj bahut accha lag raha hai") == "hindi"
+    assert detect_language("mujhe chai pasand hai!!!") == "hindi"
+    assert detect_language("mujhe, aaj, bahut accha lag raha hai.") == "hindi"
 
 
 def test_tts_failure_does_not_fail_text_response():
@@ -76,5 +107,36 @@ def test_tts_failure_does_not_fail_text_response():
         app.main()
 
 
+def test_stt_failure_returns_to_loop():
+    with patch("builtins.input", side_effect=["Manya", "v", "exit"]), \
+         patch.object(app, "get_voice_input", side_effect=VoiceInputError("microphone unavailable")):
+        app.main()
+
+
+def test_ollama_connection_failure_is_reported():
+    import requests
+
+    with patch("voka.llm.client.requests.post", side_effect=requests.exceptions.ConnectionError("refused")):
+        try:
+            generate_response("test")
+        except OllamaError as error:
+            assert "connect" in str(error).lower()
+        else:
+            raise AssertionError("Expected OllamaError")
+
+
+def test_ollama_timeout_is_reported():
+    import requests
+
+    with patch("voka.llm.client.requests.post", side_effect=requests.exceptions.Timeout("slow")):
+        try:
+            generate_response("test")
+        except OllamaError as error:
+            assert "timed out" in str(error).lower()
+        else:
+            raise AssertionError("Expected OllamaError")
+
+
 def test_all_characters_load():
     assert set(app.CHARACTERS) == {"Manya", "Umesh", "Prabhat", "Prakriti", "Advit"}
+    assert all(character["voice_profile"] for character in CHARACTERS.values())

@@ -1,13 +1,13 @@
 from voka.config.characters import CHARACTERS
 from voka.emotion.classifier import predict_emotion
 from voka.emotion.mapper import normalize_emotion
-from voka.llm.client import generate_response
+from voka.llm.client import OllamaError, generate_response
 from voka.llm.prompts import build_prompt, detect_language
 from voka.memory.extractor import extract_memory, save_memory_note
 from voka.memory.retriever import retrieve_memory
 from voka.safety.detector import detect_safety_trigger
 from voka.safety.responses import safety_response
-from voka.speech.voice_controller import get_voice_input, speak
+from voka.speech.voice_controller import VoiceInputError, get_voice_input, speak
 
 conversation_memory = {character: [] for character in CHARACTERS}
 
@@ -52,15 +52,28 @@ def main():
             if not user_input:
                 print("Invalid option or empty input.")
                 continue
-            language = detect_language(user_input)
-            reply = respond(character, user_input)
-            print(f"\n{character}: {reply}\n")
-            try:
-                speak(reply, language)
-            except Exception as error:
-                print(f"TTS error: {error}")
+        except VoiceInputError as error:
+            print(f"Voice input error: {error}")
+            continue
         except Exception as error:
-            print(f"Error: {error}")
+            print(f"Input error: {error}")
+            continue
+
+        language = detect_language(user_input)
+        try:
+            reply = respond(character, user_input)
+        except OllamaError as error:
+            print(f"Ollama error: {error}")
+            continue
+        except Exception as error:
+            print(f"Response error: {error}")
+            continue
+
+        print(f"\n{character}: {reply}\n")
+        try:
+            speak(reply, character, language, None)
+        except Exception as error:
+            print(f"TTS error: {error}")
 
 
 if __name__ == "__main__":

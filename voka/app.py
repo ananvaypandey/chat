@@ -3,7 +3,7 @@ from voka.emotion.classifier import predict_emotion
 from voka.emotion.mapper import normalize_emotion
 from voka.llm.client import generate_response
 from voka.llm.prompts import build_prompt, detect_language
-from voka.memory.extractor import save_relevant_memory
+from voka.memory.extractor import extract_memory, save_memory_note
 from voka.memory.retriever import retrieve_memory
 from voka.safety.detector import detect_safety_trigger
 from voka.safety.responses import safety_response
@@ -20,7 +20,7 @@ def respond(character: str, user_input: str) -> str:
         conversation_memory[character].append({"user": user_input, "assistant": reply})
         return reply
     emotion = normalize_emotion(predict_emotion(user_input) or "unknown")
-    save_relevant_memory(character, user_input)
+    memory_note = extract_memory(user_input)
     prompt = build_prompt(
         CHARACTERS[character]["system"],
         conversation_memory[character],
@@ -30,6 +30,8 @@ def respond(character: str, user_input: str) -> str:
     )
     reply = generate_response(prompt)
     conversation_memory[character].append({"user": user_input, "assistant": reply})
+    if memory_note:
+        save_memory_note(character, memory_note)
     return reply
 
 
@@ -45,11 +47,11 @@ def main():
         mode = input("Type 't' for text, 'v' for voice, or 'exit': ").strip().lower()
         if mode == "exit":
             return
-        user_input = get_voice_input() if mode == "v" else input("You: ").strip() if mode == "t" else None
-        if not user_input:
-            print("Invalid option or empty input.")
-            continue
         try:
+            user_input = get_voice_input() if mode == "v" else input("You: ").strip() if mode == "t" else None
+            if not user_input:
+                print("Invalid option or empty input.")
+                continue
             language = detect_language(user_input)
             reply = respond(character, user_input)
             print(f"\n{character}: {reply}\n")

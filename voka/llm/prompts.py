@@ -6,7 +6,14 @@ from voka.config.settings import MAX_TURNS
 def detect_language(text: str) -> str:
     if any("\u0900" <= character <= "\u097f" for character in text):
         return "hindi"
-    hinglish = {"mujhe", "mera", "meri", "tum", "aap", "kya", "kaise", "nahi", "haan", "hai", "karna", "kyunki", "pyaar"}
+    hinglish = {
+        "mujhe", "mera", "meri", "mere", "tum", "aap", "aapko", "kya", "kaise",
+        "kyu", "kyon", "kab", "kahan", "chahiye", "batao", "accha", "acha",
+        "theek", "thik", "nahi", "nahin", "haan", "hai", "hain", "karna", "karo",
+        "kar", "mujhse", "tumhara", "tumhari", "tumhare", "kyunki", "lekin", "phir",
+        "abhi", "kal", "aaj", "yaar", "bhai", "dost", "pyaar", "pasand", "lagta",
+        "lagti", "raha", "rahi", "hoon", "hun",
+    }
     words = re.findall(r"[a-z]+", text.lower())
     matches = sum(word in hinglish for word in words)
     return "hindi" if matches >= 2 else "english"

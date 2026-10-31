@@ -1,5 +1,6 @@
 import requests
 import os
+import re
 import tempfile
 import asyncio
 import edge_tts
@@ -214,15 +215,18 @@ def build_prompt(
 
     if language == "hindi":
         language_rule = (
-            "Respond ONLY in Hindi. "
+            "Respond ONLY in Hindi using Devanagari script. "
             "If the user speaks Hinglish, understand it naturally "
-            "and respond in natural Hindi using Devanagari script."
+            "and respond in natural Hindi. "
+            "Do not repeat or transliterate the answer in Latin/Hinglish. "
+            "Do not use parentheses or emojis."
         )
 
     else:
         language_rule = (
             "Respond ONLY in English. "
-            "Keep the language simple and natural."
+            "Keep the language simple and natural. "
+            "Do not use emojis."
         )
 
     # --------------------------------------------------------
@@ -306,6 +310,28 @@ def get_tts_voice(language):
     return "en-US-AriaNeural"
 
 
+def clean_for_speech(text):
+    """
+    Remove content that should not be spoken aloud.
+    """
+
+    text = re.sub(r"\([^)]*\)", " ", text)
+    text = re.sub(r"\[[^\]]*\]", " ", text)
+    text = re.sub(
+        r"[\U0001F000-\U0001FAFF"
+        r"\U00002600-\U000027BF"
+        r"\U00002B00-\U00002BFF"
+        r"\U0000FE00-\U0000FE0F"
+        r"\U0000200D\U000020E3]",
+        "",
+        text
+    )
+    text = re.sub(r"[*_`#]+", "", text)
+    text = re.sub(r"\s+", " ", text)
+
+    return text.strip()
+
+
 async def generate_speech(text, voice, output_file):
     """
     Generate speech using Edge TTS.
@@ -327,6 +353,11 @@ def speak(text, language):
     output_file = None
 
     try:
+        text = clean_for_speech(text)
+
+        if not text:
+            return
+
         voice = get_tts_voice(language)
 
         print(f"🔊 TTS language: {language}")

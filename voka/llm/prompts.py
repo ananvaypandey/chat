@@ -30,7 +30,13 @@ def detect_verbosity(text: str) -> str:
 
 def build_prompt(system_prompt, history, long_memory, user_input, emotion=None):
     language = detect_language(user_input)
-    language_rule = "Respond ONLY in Hindi using simple, respectful language." if language == "hindi" else "Respond ONLY in simple, supportive English."
+    language_rule = (
+        "Respond ONLY in Hindi using Devanagari script, in simple, respectful language. "
+        "Do not repeat or transliterate the answer in Latin/Hinglish. "
+        "Do not use parentheses or emojis."
+        if language == "hindi"
+        else "Respond ONLY in simple, supportive English. Do not use emojis."
+    )
     verbosity = detect_verbosity(user_input)
     style_rule = {"short": "Keep the response to 2–3 sentences.", "long": "Give a detailed, thoughtful response without repetition.", "medium": "Keep the response balanced, natural, and clear."}[verbosity]
     dialogue = "".join(f"USER: {turn['user']}\nASSISTANT: {turn['assistant']}\n" for turn in history[-MAX_TURNS:])

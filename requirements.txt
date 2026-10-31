@@ -1,0 +1,17 @@
+# Core
+requests>=2.32
+psycopg[binary]>=3.3
+
+# LLM / emotion classifier
+torch>=2.10
+transformers>=5.0
+scikit-learn>=1.8
+
+# Speech
+edge-tts>=7.3.1
+pygame>=2.6
+SpeechRecognition>=3.14
+PyAudio>=0.2.14
+sounddevice>=0.5
+scipy>=1.17
+numpy>=2.4

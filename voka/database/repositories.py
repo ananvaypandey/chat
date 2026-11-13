@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
+from typing import Optional
 
 from voka.config.characters import CHARACTERS
 from voka.database.postgres import PostgresDatabase
@@ -22,13 +23,13 @@ class LocalSession:
 
 
 class PersistenceService:
-    """Application persistence boundary with PostgreSQL and local fallback."""
+    """Application persistence boundary with PostgreSQL (required)."""
 
-    def __init__(self, database: PostgresDatabase | None = None):
+    def __init__(self, database: PostgresDatabase | None = None, require_postgres: bool = True):
         self.database = database
         self.session: LocalSession | None = None
         self.using_postgres = False
-        self._fallback_logged = False
+        self._require_postgres = require_postgres
         self._ensure_database()
 
     def _ensure_database(self):
@@ -41,14 +42,17 @@ class PersistenceService:
                 self.database.create_character(name)
             self.database.create_user(LOCAL_USER_ID)
             self.using_postgres = True
+            logger.info("PostgreSQL connected and schema ready")
         except Exception as error:
             self.using_postgres = False
             try:
                 self.database.close()
             except Exception:
                 pass
-            logger.warning("PostgreSQL unavailable; using local fallback. %s", error)
-            self._fallback_logged = True
+            msg = f"PostgreSQL unavailable: {error}"
+            if self._require_postgres:
+                raise RuntimeError(msg) from error
+            logger.warning("%s; using local fallback (DEPRECATED)", msg)
 
     def start_session(self, character: str):
         if self.using_postgres:
@@ -66,12 +70,14 @@ class PersistenceService:
         if self.database:
             self.database.close()
 
-    def save_user_message(self, content: str, language: str, emotion: str | None = None):
+    def save_user_message(self, content: str, language: str, emotion: str | None = None, confidence: float | None = None):
         session = self._require_session()
         if self.using_postgres:
-            return self.database.save_message(session.conversation_id, "user", content, language, emotion)
+            return self.database.save_message(
+                session.conversation_id, "user", content, language, emotion, confidence
+            )
         message_id = uuid.uuid4()
-        session.messages.append({"role": "user", "content": content, "language": language, "emotion": emotion, "id": message_id})
+        session.messages.append({"role": "user", "content": content, "language": language, "emotion": emotion, "confidence": confidence, "id": message_id})
         return message_id
 
     def save_assistant_message(self, content: str, language: str):
@@ -82,10 +88,38 @@ class PersistenceService:
         session.messages.append({"role": "assistant", "content": content, "language": language, "id": message_id})
         return message_id
 
+    def save_turn(self, user_content: str, assistant_content: str, language: str,
+                  user_emotion: str | None = None, confidence: float | None = None,
+                  memory_note: str | None = None) -> tuple:
+        """
+        Atomically save a complete conversation turn.
+        
+        Returns:
+            tuple: (user_message_id, assistant_message_id, memory_id or None)
+        """
+        session = self._require_session()
+        if self.using_postgres:
+            return self.database.save_turn(
+                session.conversation_id,
+                user_content,
+                assistant_content,
+                language,
+                user_emotion,
+                confidence,
+                memory_note,
+                session.user_id,
+                session.character_id,
+            )
+        # Local fallback (deprecated)
+        user_id = self.save_user_message(user_content, language, user_emotion, confidence)
+        assistant_id = self.save_assistant_message(assistant_content, language)
+        memory_id = None
+        if memory_note:
+            memory_id = self.save_memory(memory_note)
+        return (user_id, assistant_id, memory_id)
+
     def save_crisis_turn(self, user_content: str, response: str, language: str):
-        user_message_id = self.save_user_message(user_content, language)
-        self.save_assistant_message(response, language)
-        return user_message_id
+        return self.save_turn(user_content, response, language)
 
     def save_memory(self, note: str, source_message_id=None):
         session = self._require_session()

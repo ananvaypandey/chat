@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import Optional
 
 from voka.config.settings import (
     DATABASE_URL,
@@ -50,11 +51,9 @@ class PostgresDatabase:
         return self.connection
 
     def create_schema(self):
-        connection = self._require_connection()
-        schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-        with connection.cursor() as cursor:
-            cursor.execute(schema)
-        connection.commit()
+        """Run all migrations to create/update schema."""
+        from voka.database.migrations import run_migrations
+        run_migrations(self.connection_url)
 
     def create_user(self, user_id: uuid.UUID | None = None) -> uuid.UUID:
         user_id = user_id or uuid.uuid4()
@@ -121,15 +120,94 @@ class PostgresDatabase:
             raise
         return message_id
 
+    def save_turn(self, conversation_id: uuid.UUID, user_content: str, assistant_content: str,
+                  language: str, user_emotion: str | None = None, 
+                  emotion_confidence: float | None = None,
+                  memory_note: str | None = None,
+                  user_id: uuid.UUID | None = None,
+                  character_id: uuid.UUID | None = None) -> tuple:
+        """
+        Atomically save a complete conversation turn:
+        - User message with emotion
+        - Assistant message
+        - Memory (if provided)
+        
+        All in a single transaction.
+        
+        Returns:
+            tuple: (user_message_id, assistant_message_id, memory_id or None)
+        """
+        user_message_id = uuid.uuid4()
+        assistant_message_id = uuid.uuid4()
+        memory_id = None
+        
+        connection = self._require_connection()
+        try:
+            with connection.cursor() as cursor:
+                # 1. Insert user message
+                cursor.execute(
+                    """INSERT INTO messages
+                    (id, conversation_id, role, content, language, emotion, emotion_confidence)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                    (user_message_id, conversation_id, "user", user_content, language, user_emotion, emotion_confidence),
+                )
+                
+                # 2. Insert emotion event for user message
+                if user_emotion:
+                    cursor.execute(
+                        "INSERT INTO emotion_events (id, message_id, emotion, confidence) VALUES (%s, %s, %s, %s)",
+                        (uuid.uuid4(), user_message_id, user_emotion, emotion_confidence),
+                    )
+                
+                # 3. Insert assistant message
+                cursor.execute(
+                    """INSERT INTO messages
+                    (id, conversation_id, role, content, language)
+                    VALUES (%s, %s, %s, %s, %s)""",
+                    (assistant_message_id, conversation_id, "assistant", assistant_content, language),
+                )
+                
+                # 4. Insert memory if provided
+                if memory_note and user_id and character_id:
+                    memory_id = uuid.uuid4()
+                    if memory_note.startswith("User emotion:"):
+                        memory_type = "emotion_context"
+                    elif memory_note.startswith("User fact:"):
+                        memory_type = "fact"
+                    else:
+                        memory_type = "preference"
+                    content = memory_note.split(":", 1)[1].strip() if ":" in memory_note else memory_note
+                    cursor.execute(
+                        """INSERT INTO memories
+                        (id, user_id, character_id, memory_type, content, importance, source_message_id)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (user_id, character_id, content) DO NOTHING
+                        RETURNING id""",
+                        (memory_id, user_id, character_id, memory_type, content, 1.0, user_message_id),
+                    )
+                    # If conflict, memory_id will be None from fetchone
+                    result = cursor.fetchone()
+                    if result is None:
+                        memory_id = None
+                
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        
+        return (user_message_id, assistant_message_id, memory_id)
+
     def get_recent_messages(self, conversation_id, limit: int = 6):
         with self._require_connection().cursor() as cursor:
             cursor.execute(
                 """SELECT role, content, language, emotion, created_at
                 FROM messages WHERE conversation_id = %s
-                ORDER BY created_at DESC LIMIT %s""",
+                ORDER BY created_at, 
+                    CASE role WHEN 'user' THEN 0 WHEN 'assistant' THEN 1 ELSE 2 END ASC
+                LIMIT %s""",
                 (conversation_id, limit),
             )
-            return list(reversed(cursor.fetchall()))
+            return list(cursor.fetchall())
 
     def save_memory(self, user_id, character_id, memory_type: str, content: str,
                     source_message_id=None, importance: float = 1.0):
@@ -138,12 +216,15 @@ class PostgresDatabase:
             cursor.execute(
                 """INSERT INTO memories
                 (id, user_id, character_id, memory_type, content, importance, source_message_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (user_id, character_id, content) DO NOTHING
+                RETURNING id""",
                 (memory_id, user_id, character_id, memory_type, content, importance, source_message_id),
             )
-            result = cursor.fetchone()["id"]
-        self.connection.commit()
-        return result
+            result = cursor.fetchone()
+            if result is None:
+                return None
+            return result["id"]
 
     def get_memories(self, user_id, character_id, limit: int = 20):
         with self._require_connection().cursor() as cursor:
@@ -159,6 +240,6 @@ class PostgresDatabase:
         with self._require_connection().cursor() as cursor:
             cursor.execute(
                 "INSERT INTO emotion_events (id, message_id, emotion, confidence) VALUES (%s, %s, %s, %s)",
-                (uuid.uuid4(), message_id, emotion, confidence),
+                (uuid.uuid4(), message_id, emotion, confidence or 0.0),
             )
         self.connection.commit()

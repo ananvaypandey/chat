@@ -1,5 +1,6 @@
 import requests
 import os
+import uuid
 
 import speech_recognition as sr
 
@@ -8,7 +9,10 @@ from voka.config.voices import get_voice_profile
 from voka.speech.tts import speak
 from voka.speech.stt import get_voice_input
 from voka.llm.prompts import build_prompt, detect_language
-from voka.memory.extractor import save_relevant_memory
+from voka.memory.extractor import save_relevant_memory as extract_memory_note
+from voka.database.repositories import PersistenceService
+from voka.emotion.classifier import predict_emotion
+from voka.emotion.mapper import normalize_emotion
 
 
 # ============================================================
@@ -25,33 +29,22 @@ os.makedirs(MEMORY_DIR, exist_ok=True)
 
 MAX_TURNS = 6
 
-conversation_memory = {
-    character: []
-    for character in CHARACTERS
-}
-
 
 # ============================================================
-# MEMORY
+# LEGACY FILE-BASED MEMORY (fallback only)
 # ============================================================
 
 def memory_file(character):
-    return os.path.join(
-        MEMORY_DIR,
-        f"{character}.txt"
-    )
+    return os.path.join(MEMORY_DIR, f"{character}.txt")
 
 
 def load_long_memory(character):
     path = memory_file(character)
-
     if not os.path.exists(path):
         return ""
-
     try:
         with open(path, "r", encoding="utf-8") as f:
             return f.read().strip()
-
     except Exception as e:
         print("❌ Memory loading error:", e)
         return ""
@@ -59,13 +52,8 @@ def load_long_memory(character):
 
 def append_long_memory(character, note):
     try:
-        with open(
-            memory_file(character),
-            "a",
-            encoding="utf-8"
-        ) as f:
+        with open(memory_file(character), "a", encoding="utf-8") as f:
             f.write(note.strip() + "\n")
-
     except Exception as e:
         print("❌ Memory saving error:", e)
 
@@ -75,65 +63,11 @@ def append_long_memory(character, note):
 # ============================================================
 
 def generate_response(prompt):
-    """
-    Send prompt to Ollama.
-    """
-
-    payload = {
-        "model": MODEL_NAME,
-        "prompt": prompt,
-        "stream": False
-    }
-
-    response = requests.post(
-        OLLAMA_URL,
-        json=payload,
-        timeout=120
-    )
-
+    payload = {"model": MODEL_NAME, "prompt": prompt, "stream": False}
+    response = requests.post(OLLAMA_URL, json=payload, timeout=120)
     response.raise_for_status()
-
     data = response.json()
-
     return data["response"].strip()
-
-
-# ============================================================
-# LONG-TERM MEMORY EXTRACTION
-# ============================================================
-
-def save_relevant_memory(character, user_input):
-    """
-    Save simple user preferences/emotions.
-
-    This keeps the original behavior of your application.
-    """
-
-    text = user_input.lower()
-
-    if "i like" in text:
-        append_long_memory(
-            character,
-            f"User preference: {user_input}"
-        )
-
-    if "i love" in text:
-        append_long_memory(
-            character,
-            f"User preference: {user_input}"
-        )
-
-    if "i hate" in text:
-        append_long_memory(
-            character,
-            f"User preference: {user_input}"
-        )
-
-    if "i feel" in text:
-        append_long_memory(
-            character,
-            f"User emotion: {user_input}"
-        )
 
 
 # ============================================================
@@ -141,189 +75,100 @@ def save_relevant_memory(character, user_input):
 # ============================================================
 
 def main():
+    # Initialize persistence service (PostgreSQL required)
+    try:
+        persistence = PersistenceService(require_postgres=True)
+    except RuntimeError as e:
+        print(f"\n❌ {e}")
+        print("Please ensure PostgreSQL is running and .env is configured.")
+        return
 
     print("\nAvailable characters:")
-
     for name in CHARACTERS:
         print("-", name)
 
-    # --------------------------------------------------------
     # Character selection
-    # --------------------------------------------------------
-
-    character = input(
-        "\nSelect character: "
-    ).strip().title()
-
+    character = input("\nSelect character: ").strip().title()
     if character not in CHARACTERS:
-
-        print(
-            "❌ Invalid character."
-        )
-
+        print("❌ Invalid character.")
         return
 
-    print(
-        f"\nChatting with {character}."
-    )
+    print(f"\nChatting with {character}.")
+    print("Type 'exit' to quit.\n")
 
-    print(
-        "Type 'exit' to quit.\n"
-    )
+    # Start database session
+    session = persistence.start_session(character)
 
-    # --------------------------------------------------------
-    # Conversation loop
-    # --------------------------------------------------------
+    try:
+        while True:
+            mode = input("Type 't' for text, 'v' for voice, or 'exit': ").strip().lower()
 
-    while True:
+            if mode == "exit":
+                break
 
-        mode = input(
-            "Type 't' for text, "
-            "'v' for voice, "
-            "or 'exit': "
-        ).strip().lower()
-
-        # ----------------------------------------------------
-        # Exit
-        # ----------------------------------------------------
-
-        if mode == "exit":
-            break
-
-        # ----------------------------------------------------
-        # Voice input
-        # ----------------------------------------------------
-
-        if mode == "v":
-
-            user_input = get_voice_input()
-
-            if not user_input:
+            if mode == "v":
+                user_input = get_voice_input()
+                if not user_input:
+                    continue
+            elif mode == "t":
+                user_input = input("You: ").strip()
+                if not user_input:
+                    continue
+            else:
+                print("❌ Invalid option. Use 't', 'v', or 'exit'.")
                 continue
 
-        # ----------------------------------------------------
-        # Text input
-        # ----------------------------------------------------
+            # Determine language
+            language = detect_language(user_input)
 
-        elif mode == "t":
+            # Load conversation history and long-term memory from PostgreSQL
+            history = persistence.get_history()
+            long_memory = persistence.get_memory_text()
 
-            user_input = input(
-                "You: "
-            ).strip()
+            # Analyze emotion
+            raw_emotion = predict_emotion(user_input)
+            user_emotion = normalize_emotion(raw_emotion) if raw_emotion else None
+            confidence = 0.8 if user_emotion and user_emotion != "unknown" else None
 
-            if not user_input:
-                continue
-
-        # ----------------------------------------------------
-        # Invalid mode
-        # ----------------------------------------------------
-
-        else:
-
-            print(
-                "❌ Invalid option. "
-                "Use 't', 'v', or 'exit'."
+            # Build prompt
+            prompt = build_prompt(
+                CHARACTERS[character]["system"],
+                history,
+                long_memory,
+                user_input,
+                emotion=user_emotion
             )
 
-            continue
+            try:
+                reply = generate_response(prompt)
 
-        # ----------------------------------------------------
-        # Determine language
-        # ----------------------------------------------------
+                print(f"\n{character}: {reply}\n")
 
-        language = detect_language(
-            user_input
-        )
+                # Speak response
+                speak(reply, language, character)
 
-        # ----------------------------------------------------
-        # Load conversation data
-        # ----------------------------------------------------
+                # Extract memory note
+                memory_note = extract_memory_note(character, user_input)
 
-        history = conversation_memory[
-            character
-        ]
+                # Atomically save the complete turn to PostgreSQL
+                persistence.save_turn(
+                    user_content=user_input,
+                    assistant_content=reply,
+                    language=language,
+                    user_emotion=user_emotion,
+                    confidence=confidence,
+                    memory_note=memory_note
+                )
 
-        long_memory = load_long_memory(
-            character
-        )
+            except requests.exceptions.ConnectionError:
+                print("\n❌ Could not connect to Ollama. Make sure Ollama is running.")
+            except requests.exceptions.Timeout:
+                print("\n❌ Ollama request timed out.")
+            except Exception as e:
+                print(f"\n❌ Error: {e}")
 
-        # ----------------------------------------------------
-        # Build prompt
-        # ----------------------------------------------------
-
-        prompt = build_prompt(
-            CHARACTERS[character]["system"],
-            history,
-            long_memory,
-            user_input
-        )
-
-        # ----------------------------------------------------
-        # Send to Ollama
-        # ----------------------------------------------------
-
-        try:
-
-            reply = generate_response(
-                prompt
-            )
-
-            print(
-                f"\n{character}: {reply}\n"
-            )
-
-            # ------------------------------------------------
-            # Speak response
-            # ------------------------------------------------
-
-            speak(
-                reply,
-                language,
-                character
-            )
-
-            # ------------------------------------------------
-            # Save conversation
-            # ------------------------------------------------
-
-            history.append(
-                {
-                    "user": user_input,
-                    "assistant": reply
-                }
-            )
-
-            # ------------------------------------------------
-            # Save long-term memory
-            # ------------------------------------------------
-
-            save_relevant_memory(
-                character,
-                user_input
-            )
-
-        except requests.exceptions.ConnectionError:
-
-            print(
-                "\n❌ Could not connect to Ollama."
-            )
-
-            print(
-                "Make sure Ollama is running."
-            )
-
-        except requests.exceptions.Timeout:
-
-            print(
-                "\n❌ Ollama request timed out."
-            )
-
-        except Exception as e:
-
-            print(
-                "\n❌ Error:",
-                e
-            )
+    finally:
+        persistence.close()
 
 
 # ============================================================

@@ -102,5 +102,5 @@ trainer.train()
 model.save_pretrained(OUTPUT_DIR)
 tokenizer.save_pretrained(OUTPUT_DIR)
 
-print("\n✅ Emotion classifier training complete.")
-print(f"📁 Model saved to: {OUTPUT_DIR}")
+print("\n[OK] Emotion classifier training complete.")
+print(f"[INFO] Model saved to: {OUTPUT_DIR}")

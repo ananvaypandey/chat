@@ -38,24 +38,23 @@ def get_voice_input(
     """
     recognizer = sr.Recognizer()
 
-    print("\n🎤 Listening...")
-    print("   Speak in English, Hindi, or Hinglish.")
+    print("\n[LISTENING] Speak in English, Hindi, or Hinglish.")
 
     try:
         with sr.Microphone() as source:
             audio = recognizer.listen(source, timeout=timeout, phrase_time_limit=phrase_time_limit)
         text, _ = recognize_audio(recognizer, audio)
 
-        print(f"📝 You (voice): {text}")
+        print(f"[VOICE] You: {text}")
 
         return text
 
     except VoiceInputError as e:
-        print(f"❌ {e}")
+        print(f"[ERROR] {e}")
         return None
     except sr.WaitTimeoutError:
-        print("❌ Listening timed out while waiting for speech.")
+        print("[ERROR] Listening timed out while waiting for speech.")
         return None
     except (AttributeError, OSError) as error:
-        print(f"❌ Microphone is unavailable: {error}")
+        print(f"[ERROR] Microphone is unavailable: {error}")
         return None

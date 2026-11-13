@@ -127,7 +127,7 @@ def main():
                 )
             except Exception as error:
                 print(
-                    f"❌ Preview failed for {character} "
+                    f"[ERROR] Preview failed for {character} "
                     f"({language}): {error}"
                 )
 

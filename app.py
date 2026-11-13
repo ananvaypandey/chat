@@ -1,19 +1,15 @@
-import requests
 import os
-import uuid
 
-import speech_recognition as sr
+import requests
 
 from characters import CHARACTERS
-from voka.config.voices import get_voice_profile
-from voka.speech.tts import speak
-from voka.speech.stt import get_voice_input
-from voka.llm.prompts import build_prompt, detect_language
-from voka.memory.extractor import save_relevant_memory as extract_memory_note
 from voka.database.repositories import PersistenceService
 from voka.emotion.classifier import predict_emotion
 from voka.emotion.mapper import normalize_emotion
-
+from voka.llm.prompts import build_prompt, detect_language
+from voka.memory.extractor import save_relevant_memory as extract_memory_note
+from voka.speech.stt import get_voice_input
+from voka.speech.tts import speak
 
 # ============================================================
 # CONFIGURATION
@@ -46,7 +42,7 @@ def load_long_memory(character):
         with open(path, "r", encoding="utf-8") as f:
             return f.read().strip()
     except Exception as e:
-        print("❌ Memory loading error:", e)
+        print("[ERROR] Memory loading error:", e)
         return ""
 
 
@@ -55,7 +51,7 @@ def append_long_memory(character, note):
         with open(memory_file(character), "a", encoding="utf-8") as f:
             f.write(note.strip() + "\n")
     except Exception as e:
-        print("❌ Memory saving error:", e)
+        print("[ERROR] Memory saving error:", e)
 
 
 # ============================================================
@@ -79,7 +75,7 @@ def main():
     try:
         persistence = PersistenceService(require_postgres=True)
     except RuntimeError as e:
-        print(f"\n❌ {e}")
+        print(f"\n[ERROR] {e}")
         print("Please ensure PostgreSQL is running and .env is configured.")
         return
 
@@ -90,7 +86,7 @@ def main():
     # Character selection
     character = input("\nSelect character: ").strip().title()
     if character not in CHARACTERS:
-        print("❌ Invalid character.")
+        print("[ERROR] Invalid character.")
         return
 
     print(f"\nChatting with {character}.")
@@ -115,7 +111,7 @@ def main():
                 if not user_input:
                     continue
             else:
-                print("❌ Invalid option. Use 't', 'v', or 'exit'.")
+                print("[ERROR] Invalid option. Use 't', 'v', or 'exit'.")
                 continue
 
             # Determine language
@@ -161,11 +157,11 @@ def main():
                 )
 
             except requests.exceptions.ConnectionError:
-                print("\n❌ Could not connect to Ollama. Make sure Ollama is running.")
+                print("\n[ERROR] Could not connect to Ollama. Make sure Ollama is running.")
             except requests.exceptions.Timeout:
-                print("\n❌ Ollama request timed out.")
+                print("\n[ERROR] Ollama request timed out.")
             except Exception as e:
-                print(f"\n❌ Error: {e}")
+                print(f"\n[ERROR] Error: {e}")
 
     finally:
         persistence.close()

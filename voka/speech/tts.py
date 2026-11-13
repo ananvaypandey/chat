@@ -40,9 +40,9 @@ def speak(text: str, language: str = "english", character: str | None = None, em
     pitch = profile.get("pitch", "+0Hz")
     volume = profile.get("volume", "+0%")
 
-    print(f"🔊 TTS language: {language}")
-    print(f"🔊 TTS character: {character or 'default'}")
-    print(f"🔊 TTS voice: {voice} (rate {rate}, pitch {pitch})")
+    print(f"[TTS] language: {language}")
+    print(f"[TTS] character: {character or 'default'}")
+    print(f"[TTS] voice: {voice} (rate {rate}, pitch {pitch})")
 
     output = Path(tempfile.mktemp(suffix=".mp3"))
     try:

@@ -11,7 +11,7 @@ from transformers import (
 from sklearn.preprocessing import LabelEncoder
 
 MODEL_NAME = "distilbert-base-uncased"
-DATASET_PATH = "voka_dataset/emotional_support.json"
+DATASET_PATH = "voka/data/emotional_support.json"
 OUTPUT_DIR = "emotion_model"
 NUM_EPOCHS = 5
 BATCH_SIZE = 8

@@ -1,6 +1,7 @@
 import argparse
 
-from app import CHARACTERS, get_voice_profile, speak
+from voka.config.voices import get_voice_profile
+from app import CHARACTERS, speak
 
 
 HINDI_NAMES = {

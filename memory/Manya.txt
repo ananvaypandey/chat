@@ -1,2 +1,0 @@
-User preference: i like orange ice cream
-User preference: which type of ice cream i like?

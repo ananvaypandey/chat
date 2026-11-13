@@ -3,3 +3,4 @@
 __pycache__/
 emotion_model/
 .env
+memory/

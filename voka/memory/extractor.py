@@ -12,15 +12,30 @@ _MEMORY_PATTERNS = {
 def extract_memory(user_input: str) -> str | None:
     if detect_safety_trigger(user_input):
         return None
-    normalized = re.sub(r"[^\w\s]", " ", user_input.lower())
+    
+    # Ignore questions - don't store "what do you like?" as a preference
+    if user_input.strip().endswith("?") or user_input.lower().startswith(("what ", "how ", "why ", "when ", "where ", "who ", "which ", "can you ", "could you ", "would you ", "will you ")):
+        return None
+    
+    # Strip wrapping quotes
+    cleaned = user_input.strip()
+    if (cleaned.startswith('"') and cleaned.endswith('"')) or (cleaned.startswith("'") and cleaned.endswith("'")):
+        cleaned = cleaned[1:-1]
+    
+    normalized = re.sub(r"[^\w\s]", " ", cleaned.lower())
     preference_pattern = _MEMORY_PATTERNS.get("preference", "i like")
     emotion_pattern = _MEMORY_PATTERNS.get("emotion", "i feel")
+    
     if re.search(r"\b(my name is|mera naam)\b", normalized):
-        return f"User fact: {user_input}"
+        return f"User fact: {cleaned}"
+    
+    # More precise preference matching - avoid partial matches in questions
     if re.search(rf"\b({re.escape(preference_pattern)}|i love|i hate|mujhe .* pasand hai|mujhe .* accha lagta hai)\b", normalized):
-        return f"User preference: {user_input}"
+        return f"User preference: {cleaned}"
+    
     if re.search(rf"\b({re.escape(emotion_pattern)}|i am feeling|mujhe .* lag raha hai|main .* hoon)\b", normalized):
-        return f"User emotion: {user_input}"
+        return f"User emotion: {cleaned}"
+    
     return None
 
 

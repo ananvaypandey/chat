@@ -4,6 +4,7 @@ from voka.config.settings import MAX_TURNS
 
 
 def detect_language(text: str) -> str:
+    """Detect Hindi written in Devanagari or common Hinglish."""
     if any("\u0900" <= character <= "\u097f" for character in text):
         return "hindi"
     hinglish = {
@@ -20,6 +21,7 @@ def detect_language(text: str) -> str:
 
 
 def detect_verbosity(text: str) -> str:
+    """Detect desired response length from user input."""
     lowered = text.lower()
     if any(word in lowered for word in ("why", "how", "explain", "i feel", "help me", "advice", "kaise", "madad")):
         return "long"
@@ -38,7 +40,11 @@ def build_prompt(system_prompt, history, long_memory, user_input, emotion=None):
         else "Respond ONLY in simple, supportive English. Do not use emojis."
     )
     verbosity = detect_verbosity(user_input)
-    style_rule = {"short": "Keep the response to 2–3 sentences.", "long": "Give a detailed, thoughtful response without repetition.", "medium": "Keep the response balanced, natural, and clear."}[verbosity]
+    style_rule = {
+        "short": "Keep the response to 2–3 sentences.",
+        "long": "Give a detailed, thoughtful response without repetition.",
+        "medium": "Keep the response balanced, natural, and clear.",
+    }[verbosity]
     dialogue = "".join(f"USER: {turn['user']}\nASSISTANT: {turn['assistant']}\n" for turn in history[-MAX_TURNS:])
     emotion_context = (
         "The emotion classifier estimates that the user's current emotion may be: "

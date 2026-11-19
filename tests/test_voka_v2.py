@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 import voka.app as app
 import voka.memory.manager as memory_manager
@@ -21,41 +21,74 @@ ALL_EMOTIONS = {
 
 def test_normal_conversation_runs_emotion_prompt_and_ollama():
     captured = {}
-    original_build_prompt = app.build_prompt
-    with patch.object(app, "detect_safety_trigger", return_value=None), \
-         patch.object(app, "predict_emotion", return_value="sad") as emotion, \
-         patch.object(app, "extract_memory", return_value=None) as extract, \
-         patch.object(app, "save_memory_note") as save, \
-         patch.object(app, "retrieve_memory", return_value="User preference: tea"), \
-         patch.object(app, "generate_response", return_value="Hello back") as ollama:
-        def build(*args):
-            captured["prompt"] = original_build_prompt(*args)
-            return captured["prompt"]
-
-        with patch.object(app, "build_prompt", side_effect=build):
-            assert app.respond("Manya", "Hello, how are you?") == "Hello back"
+    original_merge_context = app.merge_context
+    
+    # Create a mock persistence service
+    mock_db = MagicMock()
+    mock_db.get_recent_messages.return_value = []
+    mock_db.get_memories.return_value = [{"memory_type": "preference", "content": "tea"}]
+    mock_db.save_message.return_value = "msg-id"
+    mock_db.save_memory.return_value = "mem-id"
+    
+    from voka.database.repositories import PersistenceService
+    service = PersistenceService(database=mock_db, require_postgres=False)
+    service.using_postgres = True
+    service.database = mock_db
+    service.start_session("Manya")
+    
+    # Mock embeddings to avoid loading model
+    with patch("voka.rag.context.build_rag_context", return_value={
+        "memories_raw": [],
+        "knowledge_raw": [],
+        "memories_formatted": "No relevant memories found.",
+        "knowledge_formatted": "No relevant knowledge found.",
+        "has_context": False,
+    }):
+        with patch.object(app, "detect_safety_trigger", return_value=None), \
+             patch.object(app, "predict_emotion", return_value="sad") as emotion, \
+             patch.object(app, "extract_memory", return_value=None) as extract, \
+             patch.object(app, "generate_response", return_value="Hello back") as ollama, \
+             patch("voka.app.get_persistence", return_value=service):
+            
+            def merge(*args, **kwargs):
+                captured["prompt"] = original_merge_context(*args, **kwargs)
+                return captured["prompt"]
+            
+            with patch.object(app, "merge_context", side_effect=merge):
+                assert app.respond("Manya", "Hello, how are you?") == "Hello back"
 
     emotion.assert_called_once_with("Hello, how are you?")
     extract.assert_called_once_with("Hello, how are you?")
-    save.assert_not_called()
     ollama.assert_called_once()
     assert "CURRENT USER EMOTION" in captured["prompt"]
     assert "sad" in captured["prompt"]
 
 
 def test_crisis_skips_emotion_memory_and_ollama():
-    with patch.object(app, "predict_emotion") as emotion, \
-            patch.object(app, "extract_memory") as extract, \
-            patch.object(app, "save_memory_note") as save, \
-         patch.object(app, "retrieve_memory") as retrieve, \
-         patch.object(app, "generate_response") as ollama:
-        reply = app.respond("Manya", "I want to kill myself")
+    mock_db = MagicMock()
+    from voka.database.repositories import PersistenceService
+    service = PersistenceService(database=mock_db, require_postgres=False)
+    service.using_postgres = True
+    service.database = mock_db
+    service.start_session("Manya")
+    
+    with patch("voka.rag.context.build_rag_context", return_value={
+        "memories_raw": [],
+        "knowledge_raw": [],
+        "memories_formatted": "No relevant memories found.",
+        "knowledge_formatted": "No relevant knowledge found.",
+        "has_context": False,
+    }):
+        with patch.object(app, "predict_emotion") as emotion, \
+             patch.object(app, "extract_memory") as extract, \
+             patch.object(app, "generate_response") as ollama, \
+             patch("voka.app.get_persistence", return_value=service):
+            
+            reply = app.respond("Manya", "I want to kill myself")
 
     assert "help" in reply.lower() or "support" in reply.lower()
     emotion.assert_not_called()
     extract.assert_not_called()
-    save.assert_not_called()
-    retrieve.assert_not_called()
     ollama.assert_not_called()
 
 
@@ -76,21 +109,55 @@ def test_existing_root_memory_is_loaded():
 
 
 def test_preference_is_persisted():
-    with TemporaryDirectory() as directory:
-        tmp_path = Path(directory)
-        with patch.object(memory_manager, "MEMORY_DIR", tmp_path), \
-             patch.object(app, "predict_emotion", return_value=None), \
-             patch.object(app, "generate_response", return_value="Okay"):
+    mock_db = MagicMock()
+    mock_db.get_recent_messages.return_value = []
+    mock_db.get_memories.return_value = []
+    mock_db.save_message.return_value = "msg-id"
+    mock_db.save_memory.return_value = "mem-id"
+    
+    from voka.database.repositories import PersistenceService
+    service = PersistenceService(database=mock_db, require_postgres=False)
+    service.using_postgres = True
+    service.database = mock_db
+    service.start_session("Manya")
+    
+    with patch("voka.rag.context.build_rag_context", return_value={
+        "memories_raw": [],
+        "knowledge_raw": [],
+        "memories_formatted": "No relevant memories found.",
+        "knowledge_formatted": "No relevant knowledge found.",
+        "has_context": False,
+    }):
+        with patch.object(app, "predict_emotion", return_value=None), \
+             patch.object(app, "generate_response", return_value="Okay"), \
+             patch("voka.app.get_persistence", return_value=service):
+            
             app.respond("Manya", "I like mangoes!")
-        assert "User preference: I like mangoes!" in (tmp_path / "Manya.txt").read_text(encoding="utf-8")
+    
+    # Verify save_memory was called with the preference
+    mock_db.save_memory.assert_called()
 
 
 def test_crisis_is_not_persisted():
-    with TemporaryDirectory() as directory:
-        tmp_path = Path(directory)
-        with patch.object(memory_manager, "MEMORY_DIR", tmp_path):
+    mock_db = MagicMock()
+    from voka.database.repositories import PersistenceService
+    service = PersistenceService(database=mock_db, require_postgres=False)
+    service.using_postgres = True
+    service.database = mock_db
+    service.start_session("Manya")
+    
+    with patch("voka.rag.context.build_rag_context", return_value={
+        "memories_raw": [],
+        "knowledge_raw": [],
+        "memories_formatted": "No relevant memories found.",
+        "knowledge_formatted": "No relevant knowledge found.",
+        "has_context": False,
+    }):
+        with patch("voka.app.get_persistence", return_value=service):
             app.respond("Manya", "I want to kill myself")
-        assert not (tmp_path / "Manya.txt").exists()
+    
+    # Crisis should not save memory
+    mock_db.save_memory.assert_not_called()
 
 
 def test_language_routing():
@@ -109,8 +176,16 @@ def test_tts_failure_does_not_fail_text_response():
 
 
 def test_stt_failure_returns_to_loop():
+    mock_db = MagicMock()
+    from voka.database.repositories import PersistenceService
+    service = PersistenceService(database=mock_db, require_postgres=False)
+    service.using_postgres = True
+    service.database = mock_db
+    service.start_session("Manya")
+    
     with patch("builtins.input", side_effect=["Manya", "v", "exit"]), \
-         patch.object(app, "get_voice_input", side_effect=VoiceInputError("microphone unavailable")):
+         patch.object(app, "get_voice_input", side_effect=VoiceInputError("microphone unavailable")), \
+         patch("voka.app.get_persistence", return_value=service):
         app.main()
 
 

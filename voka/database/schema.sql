@@ -1,6 +1,7 @@
 -- Voka Database Schema with Migrations
 -- Version 1: Initial schema
 -- Version 2: Add dedup index, updated_at trigger, fix emotion confidence
+-- Version 3: Add documents table for knowledge base
 
 -- Migration tracking table
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -117,4 +118,40 @@ ON CONFLICT (version) DO NOTHING;
 -- Record migration version 2
 INSERT INTO schema_migrations (version, description) 
 VALUES (2, 'Add dedup index, updated_at triggers, fix emotion confidence NOT NULL')
+ON CONFLICT (version) DO NOTHING;
+
+-- Migration 3: Documents table for knowledge base tracking
+CREATE TABLE IF NOT EXISTS documents (
+    id UUID PRIMARY KEY,
+    filename TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    language TEXT NOT NULL DEFAULT 'english',
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_documents_category ON documents(category);
+CREATE INDEX IF NOT EXISTS idx_documents_language ON documents(language);
+
+-- Updated_at trigger for documents
+CREATE OR REPLACE FUNCTION update_documents_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_update_documents_updated_at ON documents;
+CREATE TRIGGER trigger_update_documents_updated_at
+    BEFORE UPDATE ON documents
+    FOR EACH ROW
+    EXECUTE FUNCTION update_documents_updated_at();
+
+-- Record migration version 3
+INSERT INTO schema_migrations (version, description) 
+VALUES (3, 'Add documents table for knowledge base tracking')
 ON CONFLICT (version) DO NOTHING;

@@ -62,7 +62,7 @@ def test_database_unavailable_fallback_is_used():
 
     database = Mock()
     database.connect.side_effect = OSError("database unavailable")
-    service = PersistenceService(database)
+    service = PersistenceService(database, require_postgres=False)
     assert service.using_postgres is False
     service.start_session("Manya")
     assert service.session.character == "Manya"

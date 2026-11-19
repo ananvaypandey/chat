@@ -7,6 +7,7 @@ from typing import Optional
 
 from voka.config.characters import CHARACTERS
 from voka.database.postgres import PostgresDatabase
+from voka.rag.vector_store import upsert_memory_vector, delete_memory_vector
 from voka.memory import manager as local_memory
 
 logger = logging.getLogger(__name__)
@@ -131,15 +132,42 @@ class PersistenceService:
             memory_type = "preference"
         content = note.split(":", 1)[1].strip() if ":" in note else note
         if self.using_postgres:
-            return self.database.save_memory(
+            memory_id = self.database.save_memory(
                 session.user_id,
                 session.character_id,
                 memory_type,
                 content,
                 source_message_id,
             )
+            # NEW: Index in Qdrant (non-blocking, best-effort)
+            if memory_id:
+                try:
+                    upsert_memory_vector(
+                        memory_id=memory_id,
+                        user_id=session.user_id,
+                        character_id=session.character_id,
+                        memory_type=memory_type,
+                        content=content,
+                        importance=1.0,
+                        source_message_id=source_message_id,
+                    )
+                except Exception as e:
+                    logger.warning(f"Qdrant indexing failed for memory {memory_id}: {e}")
+            return memory_id
         local_memory.append_long_memory(session.character, note)
         return None
+
+    def delete_memory(self, memory_id: uuid.UUID) -> bool:
+        """Delete memory from PostgreSQL and Qdrant."""
+        if self.using_postgres:
+            success = self.database.delete_memory(memory_id)
+            if success:
+                try:
+                    delete_memory_vector(memory_id)
+                except Exception as e:
+                    logger.warning(f"Qdrant deletion failed for memory {memory_id}: {e}")
+            return success
+        return False
 
     def get_history(self, exclude_latest: bool = False):
         session = self._require_session()

@@ -243,3 +243,10 @@ class PostgresDatabase:
                 (uuid.uuid4(), message_id, emotion, confidence or 0.0),
             )
         self.connection.commit()
+
+    def delete_memory(self, memory_id: uuid.UUID) -> bool:
+        with self._require_connection().cursor() as cursor:
+            cursor.execute("DELETE FROM memories WHERE id = %s", (memory_id,))
+            deleted = cursor.rowcount > 0
+        self.connection.commit()
+        return deleted

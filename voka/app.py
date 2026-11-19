@@ -8,6 +8,7 @@ from voka.llm.client import OllamaError, generate_response
 from voka.llm.prompts import build_prompt, detect_language
 from voka.memory.extractor import extract_memory, save_memory_note
 from voka.memory.retriever import retrieve_memory
+from voka.rag.context import build_rag_context, merge_context
 from voka.safety.detector import detect_safety_trigger
 from voka.safety.responses import safety_response
 from voka.speech.voice_controller import VoiceInputError, get_voice_input, speak
@@ -37,13 +38,27 @@ def respond(character: str, user_input: str) -> str:
     emotion = normalize_emotion(predict_emotion(user_input) or "unknown")
     user_message_id = store.save_user_message(user_input, language, emotion if emotion != "unknown" else None)
     memory_note = extract_memory(user_input)
-    prompt = build_prompt(
-        CHARACTERS[character]["system"],
-        store.get_history(exclude_latest=True),
-        store.get_memory_text(),
-        user_input,
-        emotion,
+
+    # NEW: Build RAG context
+    session = store._require_session()
+    rag_context = build_rag_context(
+        query=user_input,
+        user_id=session.user_id,
+        character_id=session.character_id,
+        include_memories=True,
+        include_knowledge=True,
     )
+
+    # Build prompt with RAG context
+    prompt = merge_context(
+        system_prompt=CHARACTERS[character]["system"],
+        history=store.get_history(exclude_latest=True),
+        user_input=user_input,
+        emotion=emotion,
+        rag_context=rag_context,
+        long_memory=store.get_memory_text(),  # legacy fallback
+    )
+
     reply = generate_response(prompt)
     store.save_assistant_message(reply, language)
     if memory_note:

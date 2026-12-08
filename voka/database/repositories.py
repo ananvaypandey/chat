@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from voka.config.characters import CHARACTERS
+from voka.config.settings import MAX_TURNS
 from voka.database.postgres import PostgresDatabase
 from voka.rag.vector_store import upsert_memory_vector, delete_memory_vector
 from voka.memory import manager as local_memory
@@ -172,7 +173,9 @@ class PersistenceService:
     def get_history(self, exclude_latest: bool = False):
         session = self._require_session()
         if self.using_postgres:
-            rows = self.database.get_recent_messages(session.conversation_id, limit=12)
+            rows = self.database.get_recent_messages(
+                session.conversation_id, limit=2 * MAX_TURNS + int(exclude_latest)
+            )
             if exclude_latest and rows:
                 rows = rows[:-1]
             return self._rows_to_turns(rows)

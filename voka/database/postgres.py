@@ -202,12 +202,13 @@ class PostgresDatabase:
             cursor.execute(
                 """SELECT role, content, language, emotion, created_at
                 FROM messages WHERE conversation_id = %s
-                ORDER BY created_at, 
-                    CASE role WHEN 'user' THEN 0 WHEN 'assistant' THEN 1 ELSE 2 END ASC
+                ORDER BY created_at DESC,
+                    CASE role WHEN 'user' THEN 0 WHEN 'assistant' THEN 1 ELSE 2 END DESC,
+                    id DESC
                 LIMIT %s""",
                 (conversation_id, limit),
             )
-            return list(cursor.fetchall())
+            return list(reversed(cursor.fetchall()))
 
     def save_memory(self, user_id, character_id, memory_type: str, content: str,
                     source_message_id=None, importance: float = 1.0):

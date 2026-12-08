@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151c">
+  <title>Voka — A space to talk</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">✳</div><div><strong>voka<span>.</span></strong><small>YOUR SPACE TO TALK</small></div></div>
+      <div class="sidebar-label">YOUR COMPANIONS <span>05</span></div>
+      <div id="contacts" class="contacts"></div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-label">CONVERSATIONS <button id="new-chat" class="mini-button" title="New conversation" aria-label="New conversation">＋</button></div>
+      <div id="chats" class="chat-list"></div>
+      <div class="sidebar-foot"><span class="online-dot"></span> A private place to be heard <span class="foot-icon">✳</span></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="menu-toggle" class="mobile-menu" aria-label="Toggle sidebar">☰</button>
+        <div class="breadcrumb">WORKSPACE <span>/</span> <b id="breadcrumb-name">HOME</b></div>
+        <div class="topbar-right"><span class="live-indicator"></span> LOCAL STUDIO <span class="top-divider"></span> <span id="top-date"></span></div>
+      </header>
+      <div id="notice" class="notice" role="alert" hidden></div>
+
+      <section id="welcome" class="welcome">
+        <div class="eyebrow"><span class="tiny-spark">✳</span> A MOMENT FOR YOU</div>
+        <h1>It's good to<br><em>have someone</em> to talk to.</h1>
+        <p>Five thoughtful companions. Your own pace. A space that remembers what matters to you.</p>
+        <div class="section-heading">CHOOSE A COMPANION <span>01 — 05</span></div>
+        <div id="welcome-contacts" class="welcome-grid"></div>
+        <div class="welcome-bottom">✦ &nbsp; Conversations are saved locally to your Voka database.</div>
+      </section>
+
+      <section id="workspace" class="workspace" hidden>
+        <div class="workspace-header">
+          <div class="identity"><div id="hero-avatar" class="hero-avatar"></div><div><div class="eyebrow">YOUR CONVERSATION</div><h2 id="hero-name"></h2><p id="hero-description"></p></div></div>
+          <button id="new-with-contact" class="outline-button">＋ &nbsp; New chat</button>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Workspace views">
+          <button class="tab active" data-view="conversation">◉ &nbsp; Conversation</button>
+          <button class="tab" data-view="memory">◈ &nbsp; Memory map</button>
+          <button class="tab" data-view="flow">⌁ &nbsp; Live flow</button>
+        </div>
+        <div id="conversation-view" class="view conversation-view">
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <form id="composer" class="composer">
+            <label for="message-input" class="sr-only">Your message</label>
+            <textarea id="message-input" rows="2" maxlength="4000" placeholder="Share what's on your mind..." required></textarea>
+            <div class="composer-bottom"><span>TEXT CHAT <span class="composer-dot">·</span> ENGLISH / HINDI</span><button id="send-button" type="submit">Send message <span>↗</span></button></div>
+          </form>
+          <div class="composer-hint">Voka is a supportive companion, not a substitute for professional or emergency care.</div>
+        </div>
+        <div id="memory-view" class="view memory-view" hidden>
+          <div class="view-intro"><div class="eyebrow">WHAT STAYS WITH YOU</div><h3>A map of the things that matter.</h3><p>Saved notes connect you to each companion. Only memories explicitly extracted from your chats appear here.</p></div>
+          <div id="memory-graph" class="memory-graph"></div>
+          <div id="memory-legend" class="memory-legend"></div>
+        </div>
+        <div id="flow-view" class="view flow-view" hidden>
+          <div class="view-intro"><div class="eyebrow">BEHIND THE CONVERSATION</div><h3>See the journey of a message.</h3><p>Send a message to watch the backend move through its stages. A safety redirect skips emotion, memory, retrieval and Ollama.</p></div>
+          <div id="flow-diagram" class="flow-diagram"></div>
+          <div class="flow-caption"><span class="pulse"></span><span id="flow-caption-text">Waiting for your next message</span></div>
+          <div class="flow-note">Your pipeline progress is reported by the backend as each stage runs. The last trace stays visible until the next message.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

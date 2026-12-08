@@ -149,5 +149,21 @@ def test_persistence_service_get_history(persistence):
     assert history[1]["user"] == "How are you?"
 
 
+@pytest.mark.integration
+def test_history_keeps_latest_six_complete_turns(persistence):
+    persistence.start_session("Manya")
+    for index in range(8):
+        persistence.save_turn(f"Question {index}", f"Reply {index}", "english")
+
+    expected = [
+        {"user": f"Question {index}", "assistant": f"Reply {index}"}
+        for index in range(2, 8)
+    ]
+    assert persistence.get_history() == expected
+
+    persistence.save_user_message("Current question", "english")
+    assert persistence.get_history(exclude_latest=True) == expected
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

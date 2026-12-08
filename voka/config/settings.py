@@ -32,8 +32,9 @@ EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "auto")  # auto, cpu, cuda, mps
 # Retrieval settings
 MEMORY_TOP_K = int(os.getenv("MEMORY_TOP_K", "5"))
 KNOWLEDGE_TOP_K = int(os.getenv("KNOWLEDGE_TOP_K", "5"))
-MEMORY_SCORE_THRESHOLD = float(os.getenv("MEMORY_SCORE_THRESHOLD", "0.7"))
-KNOWLEDGE_SCORE_THRESHOLD = float(os.getenv("KNOWLEDGE_SCORE_THRESHOLD", "0.6"))
+# Starting points checked against a small all-MiniLM-L6-v2 smoke sample.
+MEMORY_SCORE_THRESHOLD = float(os.getenv("MEMORY_SCORE_THRESHOLD", "0.4"))
+KNOWLEDGE_SCORE_THRESHOLD = float(os.getenv("KNOWLEDGE_SCORE_THRESHOLD", "0.4"))
 
 # Document ingestion
 RAG_CHUNK_SIZE = int(os.getenv("RAG_CHUNK_SIZE", "512"))

@@ -1,6 +1,5 @@
 """Embedding service using Sentence Transformers with fallback support."""
 import logging
-import os
 import torch
 from sentence_transformers import SentenceTransformer
 from voka.config.settings import EMBEDDING_MODEL, EMBEDDING_DEVICE
@@ -8,7 +7,6 @@ from voka.config.settings import EMBEDDING_MODEL, EMBEDDING_DEVICE
 logger = logging.getLogger(__name__)
 
 _model = None
-_model_name = None
 _device = None
 
 # Fallback models in order of preference
@@ -42,24 +40,18 @@ def _try_load_model(model_name: str, device: str) -> SentenceTransformer | None:
 
 def get_model() -> SentenceTransformer:
     """Load model once, reuse across calls. Try preferred model, fallback on failure."""
-    global _model, _model_name, _device
+    global _model, _device
 
     device = _get_device()
 
-    # If already loaded with correct config, return it
-    if _model is not None and _model_name == EMBEDDING_MODEL and _device == device:
+    # Cache the selected model even when the preferred model failed to load.
+    if _model is not None and _device == device:
         return _model
 
-    # Try preferred model first
-    preferred = EMBEDDING_MODEL
-    if preferred not in FALLBACK_MODELS:
-        FALLBACK_MODELS.insert(0, preferred)
-
-    for model_name in FALLBACK_MODELS:
+    for model_name in dict.fromkeys([EMBEDDING_MODEL, *FALLBACK_MODELS]):
         model = _try_load_model(model_name, device)
         if model is not None:
             _model = model
-            _model_name = model_name
             _device = device
             logger.info(f"Successfully loaded embedding model: {model_name} (dim={model.get_sentence_embedding_dimension()})")
             return _model
